@@ -1,11 +1,15 @@
 name: Risk tier
 
-# Labels every PR tier:0/1/2/3 from .github/risk-tiers.yml and, only when the
-# repo variable AUTOMERGE_ENABLED is exactly 'true', merges T0 PRs whose CI is
-# green. Policy: divineforge/sentinel docs/team/OWNERSHIP.md.
+# Labels every PR criticality:low / criticality:mid / criticality:high from
+# .github/criticality.yml and, only when the repo variable AUTOMERGE_ENABLED is
+# exactly 'true', merges Low/old-T0 PRs whose CI is green.
+# Criticality (William, 9 Dec 2026): Low = old T0+T1, Mid = old T2, High = old
+# T3. Rules unchanged. During the transition the old tier:0..tier:3 labels are
+# still written next to the criticality label and still read as aliases.
+# Policy: divineforge/sentinel docs/team/OWNERSHIP.md.
 #
 # Security: pull_request_target runs the BASE branch copy of this workflow,
-# the script and risk-tiers.yml. PR code is never checked out or executed.
+# the script and criticality.yml. PR code is never checked out or executed.
 # Merging re-classifies the PR at its head SHA and never trusts a label; fork
 # PRs are labelled but never merged (see risk_tier.py merge_blocker).
 on:
@@ -34,7 +38,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install --quiet pyyaml==6.0.2
-      - name: Label tier (and merge if T0 + CI green + enabled)
+      - name: Label criticality (and merge if Low/old-T0 + CI green + enabled)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

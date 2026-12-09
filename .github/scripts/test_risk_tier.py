@@ -4,7 +4,7 @@
 Run:  GITHUB_REPOSITORY=<owner/repo> python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
 Generic logic is tested against an inline rule set. The repo's real
-.github/risk-tiers.yml is checked for the policy every repo must satisfy,
+.github/criticality.yml is checked for the policy every repo must satisfy,
 plus per-repo expectations keyed by GITHUB_REPOSITORY.
 """
 import os
@@ -14,7 +14,7 @@ from unittest import mock
 import risk_tier as rt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-RULES_FILE = os.path.join(HERE, "..", "risk-tiers.yml")
+RULES_FILE = os.path.join(HERE, "..", "criticality.yml")
 
 INLINE_RULES = {
     "default_tier": 1,
@@ -359,7 +359,7 @@ class TryMerge(unittest.TestCase):
 
 
 class RepoPolicy(unittest.TestCase):
-    """The repo's real .github/risk-tiers.yml."""
+    """The repo's real .github/criticality.yml."""
 
     @classmethod
     def setUpClass(cls):

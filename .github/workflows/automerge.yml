@@ -1,7 +1,9 @@
 name: Auto-merge T0
 
-# Squash-merges open tier:0 PRs (docs/content, Dependabot patch/minor) once the
-# CI workflow is green on the PR head. T1 auto-merge is OFF (phase 2, see
+# Squash-merges open Low/old-T0 PRs (docs/content, Dependabot patch/minor)
+# labelled tier:0 or criticality:low once the CI workflow is green on the PR
+# head. criticality:low also covers old T1; every candidate is re-classified
+# from its files, and only old-T0 PRs merge. T1 auto-merge is OFF (phase 2, see
 # dforge stacky/VELOCITY.md). T2/T3 never auto-merge.
 #
 # FAILS CLOSED: this workflow does nothing unless the repo variable
@@ -44,7 +46,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install --quiet pyyaml==6.0.2
-      - name: Merge green tier:0 PRs
+      - name: Merge green Low/old-T0 PRs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AUTOMERGE_ENABLED: ${{ vars.AUTOMERGE_ENABLED }}

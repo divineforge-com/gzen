@@ -1,28 +1,41 @@
 #!/usr/bin/env python3
-"""Risk-tier labeller and T0 auto-merge for STACKy repos.
+"""Criticality labeller and Low (old T0) auto-merge for STACKy repos.
 
-Policy: divineforge/sentinel docs/team/OWNERSHIP.md (decision rights).
-Path rules: .github/risk-tiers.yml (read from the BASE branch, never the PR).
+Policy: divineforge/sentinel docs/team/OWNERSHIP.md (decision rights) and
+docs/adr/0004 (Criticality: Low, Mid, High; William, 9 Dec 2026).
+Path rules: .github/criticality.yml (read from the BASE branch, never the PR).
+
+Criticality names (only the names changed, the rules did not):
+  Low  = internal 0 (old T0, auto-merge eligible) and 1 (old T1, normal code)
+  Mid  = internal 2 (old T2)
+  High = internal 3 (old T3)
 
 Modes:
-  label  - compute the PR tier, set exactly one tier:N label (escalate-only),
-           warn when a commit's author equals its Verified-by trailer,
-           then try to merge if the PR is T0 and CI is green.
-  sweep  - try to merge every open tier:0 PR whose CI is green.
-  explain <path>... - local: print the tier and rule for each path.
+  label  - compute the PR level, set exactly one criticality:low/mid/high label
+           (escalate-only), warn when a commit's author equals its Verified-by
+           trailer, then try to merge if the PR is old T0 and CI is green.
+  sweep  - try to merge every open PR labelled tier:0 or criticality:low whose
+           CI is green (each is re-classified first).
+  explain <path>... - local: print the level and rule for each path.
+
+Transition: the old tier:0..tier:3 labels are still read as aliases
+(tier:0 -> 0, tier:1 -> 1, tier:2 -> 2, tier:3 -> 3) and still written next to
+the criticality label, so open PRs and a manual tier:1 escalation of an old-T0
+PR keep working. criticality:low alone never escalates or blocks anything,
+because it covers both old T0 and old T1.
 
 Safety properties (Atlas review B1-B5):
   * Fails closed: nothing merges unless the repo variable
     AUTOMERGE_ENABLED is exactly "true" (env AUTOMERGE_ENABLED).
   * The merge decision never trusts a label. try_merge re-fetches the PR,
-    recomputes the tier from the file list and commits at the head SHA it
+    recomputes the level from the file list and commits at the head SHA it
     is about to merge, and pins the merge to that SHA.
   * Renamed files are classified by both the old and the new path.
   * Only same-repo PRs (head repo == base repo) opened by our own account
     (divineforge or dependabot[bot]) can auto-merge. Fork PRs never do.
   * A T0 file whose added lines contain raw HTML/JS (<script, <iframe,
     <object, <embed, on*=, javascript:) bumps the PR to T1.
-  * A Dependabot PR drops to T0 only when every commit on the branch is
+  * A Dependabot PR drops to old T0 only when every commit on the branch is
     authored by dependabot[bot] (and GitHub-verified) and every non-T0 file
     is a dependency manifest or lockfile.
 """
@@ -35,12 +48,25 @@ import sys
 import yaml
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
+# Old tier labels (kept as aliases during the transition) -> internal level.
 TIER_LABELS = {0: "tier:0", 1: "tier:1", 2: "tier:2", 3: "tier:3"}
+# New criticality labels (William, 9 Dec 2026).
+CRITICALITY_LABELS = {"low": "criticality:low", "mid": "criticality:mid", "high": "criticality:high"}
+# Label -> (lowest, highest) internal level it can stand for.
+# criticality:low spans old T0 and T1, so it is ambiguous: it never escalates
+# (its lowest level is 0) and never counts as "below" a path that is old T1.
+LABEL_LEVELS = {
+    "tier:0": (0, 0), "tier:1": (1, 1), "tier:2": (2, 2), "tier:3": (3, 3),
+    "criticality:low": (0, 1), "criticality:mid": (2, 2), "criticality:high": (3, 3),
+}
 LABEL_META = {
     "tier:0": ("0e8a16", "T0: docs/content/Dependabot patch-minor; auto-merges when CI is green"),
     "tier:1": ("fbca04", "T1: normal code; owner merges after Spark's verified label"),
     "tier:2": ("d93f0b", "T2: secrets/auth/exposure/CI/major bumps; Atlas reviews (one pass)"),
     "tier:3": ("b60205", "T3: money/ads/live trading/irreversible; Atlas + William; never auto-merges"),
+    "criticality:low": ("0e8a16", "Low (old T0/T1): docs, content, routine code, minor dependency bumps"),
+    "criticality:mid": ("d93f0b", "Mid (old T2): auth/secrets/Caddy/tailnet/Hermes allowlists/CI/major bumps; Atlas reviews"),
+    "criticality:high": ("b60205", "High (old T3): money/ads/live trading/irreversible; Atlas + William; never auto-merges"),
     "verified": ("1d76db", "Spark verified the change with evidence"),
 }
 CI_WORKFLOW = os.environ.get("CI_WORKFLOW_NAME", "CI")
@@ -48,7 +74,7 @@ CI_WORKFLOW = os.environ.get("CI_WORKFLOW_NAME", "CI")
 DEPENDABOT = "dependabot[bot]"
 # Accounts whose PRs may auto-merge (compared case-insensitively).
 AUTOMERGE_AUTHORS = {"divineforge", DEPENDABOT}
-BLOCKING_LABELS = {"tier:1", "tier:2", "tier:3", "do-not-merge", "hold"}
+BLOCKING_LABELS = {"tier:1", "tier:2", "tier:3", "criticality:mid", "criticality:high", "do-not-merge", "hold"}
 # GitHub caps these listings; at or above the cap we cannot see everything.
 MAX_FILES = 3000
 MAX_COMMITS = 250
@@ -402,6 +428,68 @@ def try_merge(pr, rules):
 
 
 # --------------------------------------------------------------------------
+# criticality names and label aliases
+# --------------------------------------------------------------------------
+def criticality_of(level):
+    """Criticality name for an internal level: 0,1 -> low, 2 -> mid, 3 -> high."""
+    return "low" if level <= 1 else ("mid" if level == 2 else "high")
+
+
+def tier_name(level):
+    """Display name, e.g. 'Low (T0)' or 'Mid (T2)'."""
+    return f"{criticality_of(level).capitalize()} (T{level})"
+
+
+def label_names(pr):
+    return [l["name"] for l in pr.get("labels", [])]
+
+
+def label_escalation(pr):
+    """Highest level a label *asserts* (its lowest possible level), or None.
+
+    Used for escalate-only: criticality:low asserts nothing above 0.
+    """
+    vals = [LABEL_LEVELS[n][0] for n in label_names(pr) if n in LABEL_LEVELS]
+    return max(vals) if vals else None
+
+
+def label_ceiling(pr):
+    """Highest level a label *could* stand for, or None if unlabelled.
+
+    Used for drift ('label below paths'): criticality:low may be old T0 or T1,
+    so it only drifts when the paths are Mid or High. If an old tier:N label is
+    present it is exact, so it wins over the ambiguous criticality label.
+    """
+    names = [n for n in label_names(pr) if n in LABEL_LEVELS]
+    legacy = [LABEL_LEVELS[n][1] for n in names if n in TIER_LABELS.values()]
+    if legacy:
+        return max(legacy)
+    vals = [LABEL_LEVELS[n][1] for n in names]
+    return max(vals) if vals else None
+
+
+def sync_labels(number, pr, level, gh_call=None):
+    """Make the PR carry exactly criticality:<name(level)> and tier:<level>.
+
+    The old tier:N label is still written during the transition so the old T0
+    vs T1 split stays visible and tier:1 escalations survive.
+    """
+    gh_call = gh_call or (lambda *a: gh(*a, check=False))
+    have = set(label_names(pr))
+    want_crit = CRITICALITY_LABELS[criticality_of(level)]
+    want_legacy = TIER_LABELS[level]
+    for n in CRITICALITY_LABELS.values():
+        if n in have and n != want_crit:
+            gh_call("pr", "edit", str(number), "--repo", REPO, "--remove-label", n)
+    for n in TIER_LABELS.values():
+        if n in have and n != want_legacy:
+            gh_call("pr", "edit", str(number), "--repo", REPO, "--remove-label", n)
+    for n in (want_crit, want_legacy):
+        if n not in have:
+            gh_call("pr", "edit", str(number), "--repo", REPO, "--add-label", n)
+
+
+# --------------------------------------------------------------------------
 # labelling
 # --------------------------------------------------------------------------
 def ensure_labels():
@@ -411,7 +499,7 @@ def ensure_labels():
 
 
 def current_tier_labels(pr):
-    return [l["name"] for l in pr.get("labels", []) if l["name"] in TIER_LABELS.values()]
+    return [n for n in label_names(pr) if n in LABEL_LEVELS]
 
 
 def verified_by_warnings(number):
@@ -447,20 +535,16 @@ def label_mode(number, rules):
     if len(files) >= MAX_FILES or len(commits) >= MAX_COMMITS:
         tier = max(tier, 2)
         reasons.append(("(too many files/commits)", 2, "cannot classify every change"))
-    existing = [int(l.split(":")[1]) for l in current_tier_labels(pr)]
-    if existing and max(existing) > tier:
-        summary(f"Keeping manually escalated tier:{max(existing)} (computed tier:{tier}).")
-        tier = max(existing)
+    existing = label_escalation(pr)
+    if existing is not None and existing > tier:
+        summary(f"Keeping manually escalated {tier_name(existing)} (computed {tier_name(tier)}).")
+        tier = existing
     ensure_labels()
-    want = TIER_LABELS[tier]
-    for l in current_tier_labels(pr):
-        if l != want:
-            gh("pr", "edit", str(number), "--repo", REPO, "--remove-label", l, check=False)
-    gh("pr", "edit", str(number), "--repo", REPO, "--add-label", want)
-    lines = [f"### Risk tier: T{tier}", "", "Policy: divineforge/sentinel `docs/team/OWNERSHIP.md`", "",
-             "| file | tier | rule |", "|---|---|---|"]
+    sync_labels(number, pr, tier)
+    lines = [f"### Criticality: {tier_name(tier)}", "", "Policy: divineforge/sentinel `docs/team/OWNERSHIP.md`", "",
+             "| file | criticality | rule |", "|---|---|---|"]
     for f, t, why in reasons[:200]:
-        lines.append(f"| `{f}` | T{t} | `{why}` |")
+        lines.append(f"| `{f}` | {tier_name(t)} | `{why}` |")
     summary("\n".join(lines))
     for w in verified_by_warnings(number):
         print(f"::warning title=Self-verification::{w}")
@@ -471,17 +555,45 @@ def sweep_mode(rules):
     if not automerge_enabled():
         print("auto-merge is off (AUTOMERGE_ENABLED is not 'true'); sweep does nothing")
         return
-    prs = gh_json("pr", "list", "--repo", REPO, "--state", "open", "--label", "tier:0",
-                  "--json", "number", "--limit", "50") or []
-    for p in prs:
-        try_merge({"number": p["number"]}, rules)
+    numbers = []
+    for label in ("tier:0", CRITICALITY_LABELS["low"]):
+        prs = gh_json("pr", "list", "--repo", REPO, "--state", "open", "--label", label,
+                      "--json", "number", "--limit", "50") or []
+        numbers += [p["number"] for p in prs if p["number"] not in numbers]
+    for n in numbers:
+        try_merge({"number": n}, rules)
+
+
+# Rule-file keys -> internal level. Named keys (criticality.yml) and the old
+# numeric keys (risk-tiers.yml) are both accepted.
+RULE_KEYS = {"low": 0, "mid": 2, "high": 3, "0": 0, "1": 1, "2": 2, "3": 3}
+RULES_FILES = (".github/criticality.yml", ".github/risk-tiers.yml")
+
+
+def rules_path():
+    """Explicit RISK_TIERS_FILE, else criticality.yml, else the old risk-tiers.yml."""
+    explicit = os.environ.get("RISK_TIERS_FILE")
+    if explicit:
+        return explicit
+    for p in RULES_FILES:
+        if os.path.exists(p):
+            return p
+    return RULES_FILES[0]
 
 
 def load_rules(path=None):
-    path = path or os.environ.get("RISK_TIERS_FILE", ".github/risk-tiers.yml")
+    path = path or rules_path()
     with open(path) as fh:
         rules = yaml.safe_load(fh)
-    rules["tiers"] = {int(k): v for k, v in rules.get("tiers", {}).items()}
+    tiers = {}
+    for k, v in (rules.get("tiers", {}) or {}).items():
+        key = RULE_KEYS.get(str(k).strip().lower())
+        if key is None:
+            raise ValueError(f"{path}: unknown criticality key {k!r} (use low, mid, high)")
+        if key in tiers:
+            raise ValueError(f"{path}: criticality key {k!r} duplicates another key for level {key}")
+        tiers[key] = v
+    rules["tiers"] = tiers
     return rules
 
 
@@ -494,7 +606,8 @@ def main():
     elif mode == "explain":  # local: risk_tier.py explain <file>...
         rules = load_rules()
         for f in sys.argv[2:]:
-            print(f, *file_tier(f, rules))
+            t, why = file_tier(f, rules)
+            print(f, criticality_of(t), f"(T{t})", why)
     else:
         sys.exit(f"unknown mode {mode!r}")
 

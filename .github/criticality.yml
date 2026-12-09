@@ -1,18 +1,31 @@
-# Risk tiers for gzen: maps changed paths to T0-T3.
+# Criticality for gzen: maps changed paths to Low / Mid / High.
 # Decision rights live in divineforge/sentinel docs/team/OWNERSHIP.md; this
-# file only maps paths onto those tiers. Policy owner: Atlas.
+# file only maps paths onto those levels. Policy owner: Atlas.
 #
-# A PR's tier is the highest tier of any file it changes. Per file: T3 and T2
-# rules win over T0 rules; unmatched files get default_tier (T1).
-# Dependabot: patch/minor -> T0 only if every commit is a verified dependabot[bot]
-# commit and every T1 file is a dependency manifest/lockfile; major -> T2.
-# Humans/agents may escalate by adding a higher tier:N label (never lowered).
+# Criticality (William, 9 Dec 2026) renames the old risk tiers; rules unchanged:
+#   Low  = old T0 + T1   Mid = old T2   High = old T3
+# The internal classes below stay four so auto-merge keeps telling them apart:
+#   low  = old T0 (docs/content; may auto-merge when CI is green)
+#   default_tier 1 = old T1 (normal code; Low, not auto-merged)
+#   mid  = old T2 (Atlas reviews)
+#   high = old T3 (Atlas + William's own OK; never auto-merges)
+# Labels: criticality:low / criticality:mid / criticality:high. The old tier:N
+# labels are still read as aliases (tier:0, tier:1 -> low; tier:2 -> mid;
+# tier:3 -> high) and still written during the transition.
+#
+# A PR's level is the highest of any file it changes. Per file: high and mid
+# rules win over low rules; unmatched files get default_tier (old T1, Low).
+# Dependabot: patch/minor -> old T0 only if every commit is a verified
+# dependabot[bot] commit and every T1 file is a dependency manifest/lockfile;
+# major -> Mid.
+# Humans/agents may escalate by adding a higher label (never lowered).
 # The labeller reads this file from the BASE branch, so edits only take
-# effect after merge (and editing it is itself T2).
+# effect after merge (and editing it is itself Mid).
+# Renamed from .github/risk-tiers.yml (the old name stays listed under mid).
 version: 1
 default_tier: 1
 tiers:
-  3:   # money, ads, live trading, irreversible: Atlas + William's explicit OK; never auto-merges
+  high:   # money, ads, live trading, irreversible: Atlas + William's explicit OK; never auto-merges
     - "ads.txt"
     - "**/*adsense*"
     - "**/ads/**"
@@ -28,13 +41,14 @@ tiers:
     - "apps/gzen/src/layouts/BaseLayout.astro"
     # pages/templates that render ads
     - "apps/gzen/src/pages/cards.astro"
-  2:   # secrets, auth/exposure, CI, Hermes allowlists, major bumps: Atlas, one pass within 24h
+  mid:   # secrets, auth/exposure, CI, Hermes allowlists, major bumps: Atlas, one pass within 24h
     - ".github/workflows/**"
     - ".github/actions/**"
     - ".github/scripts/**"
     - ".github/CODEOWNERS"
     - "CODEOWNERS"
     - ".github/risk-tiers.yml"
+    - ".github/criticality.yml"
     - ".github/dependabot.yml"
     - ".gitleaks.toml"
     - ".gitleaksignore"
@@ -85,7 +99,7 @@ tiers:
     - "**/*.key"
     - "**/id_*"
     - "**/auth.json"
-  0:   # docs and content only (markdown elsewhere is T1): auto-merge once CI is green
+  low:   # docs and content only (markdown elsewhere is T1): auto-merge once CI is green
     - "docs/**"
     - "content/**"
     - "**/content/**"
