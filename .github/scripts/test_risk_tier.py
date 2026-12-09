@@ -14,7 +14,7 @@ from unittest import mock
 import risk_tier as rt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-RULES_FILE = os.path.join(HERE, "..", "risk-tiers.yml")
+RULES_FILE = os.path.join(HERE, "..", "criticality.yml")
 
 INLINE_RULES = {
     "default_tier": 1,

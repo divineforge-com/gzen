@@ -1,16 +1,17 @@
-# CODEOWNERS for gzen: T2/T3 paths only (generated from .github/risk-tiers.yml).
+# CODEOWNERS for gzen: Mid/High (old T2/T3) paths only (generated from .github/criticality.yml).
 # Policy: divineforge/sentinel docs/team/OWNERSHIP.md. One reviewer per PR.
-# Owner is @divineforge for now. Atlas has no GitHub account: she reviews T2/T3
-# PRs via the tier:2 / tier:3 label and the PR link in chat, then William (or
-# the owning agent, for T2) merges. T0/T1 paths have no code owner on purpose.
+# Owner is @divineforge for now. Atlas has no GitHub account: she reviews Mid/High (old T2/T3)
+# PRs via the criticality:mid / criticality:high label (old tier:2 / tier:3) and the PR link in chat, then William (or
+# the owning agent, for Mid) merges. Low (old T0/T1) paths have no code owner on purpose.
 
-# T2
+# Mid (old T2)
 /.github/workflows/** @divineforge
 /.github/actions/** @divineforge
 /.github/scripts/** @divineforge
 /.github/CODEOWNERS @divineforge
 CODEOWNERS @divineforge
 /.github/risk-tiers.yml @divineforge
+/.github/criticality.yml @divineforge
 /.github/dependabot.yml @divineforge
 .gitleaks.toml @divineforge
 .gitleaksignore @divineforge
@@ -60,7 +61,7 @@ opencode.json @divineforge
 **/id_* @divineforge
 **/auth.json @divineforge
 
-# T3
+# High (old T3)
 ads.txt @divineforge
 **/*adsense* @divineforge
 **/ads/** @divineforge
